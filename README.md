@@ -1,4 +1,4 @@
-# RecText（NVIDIA CUDA / AMD DirectML 绿色版）
+# RecText（NVIDIA CUDA / AMD DirectML）
 
 批量音视频转文字工作台。**解压后双击 `start.bat` 启动，无需另装 Python。** 首次转写前可按提示下载所需模型和媒体工具，也可使用已有的本地文件。
 

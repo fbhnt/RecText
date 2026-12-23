@@ -1,0 +1,58 @@
+{
+  "FireRedASR2-AED": {
+    "base": "https://www.modelscope.cn/models/xukaituo/FireRedASR2-AED/resolve/master/",
+    "files": {
+      "cmvn.ark": [1311, "6efba6105429d1630c05d818d956bfe4edfad37a04b3b27bb5a029b9adb37945"],
+      "dict.txt": [79172, "1bc613de2112d257e61a349c3e72d1b1a9cf19c33d3ca954197ad2171e5ea07b"],
+      "model.pth.tar": [4731558506, "4677cbd30988d63ed3e777f6a42a1e5260a3865317f6e15e488bef40954f7054"],
+      "train_bpe1000.model": [251707, "473bbc157cb4eade2059b30a3c877a1c29bd50cadbfbed869ae36eeade7fee07"]
+    }
+  },
+  "FireRedASR2-AED-ONNX": {
+    "base": "https://www.modelscope.cn/models/manyeyes/fireredasr2-aed-large-zh-en-int8-onnx-offline-20260212/resolve/master/",
+    "files": {
+      "cmvn.ark": [1311, "6efba6105429d1630c05d818d956bfe4edfad37a04b3b27bb5a029b9adb37945"],
+      "tokens.txt": [79172, "1bc613de2112d257e61a349c3e72d1b1a9cf19c33d3ca954197ad2171e5ea07b"],
+      "encoder.int8.onnx": [1242242890, "0fe4038f5e5cd340171535b7b5f2e184482e90e22aeb2ed0f7abe81af10783f9"],
+      "ctc.int8.onnx": [11173159, "8881d31c17bca30a7972299d5395daaa6424da6328a818ba496719c3118c32b4"],
+      "decoder.int8.onnx": [502349124, "aeef22670d95aa90d78a1927242c2a6e4fbb8b44c1af8d3ae988c46fd67ae833"]
+    }
+  },
+  "FireRedLID": {
+    "base": "https://www.modelscope.cn/models/xukaituo/FireRedLID/resolve/master/",
+    "files": {
+      "cmvn.ark": [1311, "6efba6105429d1630c05d818d956bfe4edfad37a04b3b27bb5a029b9adb37945"],
+      "dict.txt": [779, "23ef00941731a24c0b547ab3db69387be2a9d203e4f84a61008a6ab20df1f78b"],
+      "model.pth.tar": [3550103418, "7dee2a280e9b11d5241a0e3d4fa60ee1520a036a2e8385f17960371cfea10093"]
+    }
+  },
+  "FireRedLID-ONNX": {
+    "base": "https://huggingface.co/linkstar612/polyvox-models/resolve/44de8f714e5ef36d360ffec76a31822a2196ce59/fireredlid/",
+    "files": {
+      "fireredlid.json": [5435, "1ec1bf4d2168debbf93f2a0611542d6cb7ffc31e9316335644acaef8ac7137a2"],
+      "fireredlid_decoder/fireredlid_decoder.onnx": [184942385, "31130f28855f3c1922cf319b99016146da11da6c880b0c5e09c2df7e1dd58bd0"],
+      "fireredlid_encoder/fireredlid_encoder.onnx": [1241976472, "1675c93be360e4e40c2f77221a5b9c6707be6d71120473e70118dc5547edea7d"]
+    }
+  },
+  "FireRedVAD": {
+    "base": "https://www.modelscope.cn/models/xukaituo/FireRedVAD/resolve/master/",
+    "files": {
+      "VAD/cmvn.ark": [1311, "c87f6f13edf0f0ec7535ddfc9cc3387d9268cb234b70182d566c5e2edf3ca473"],
+      "VAD/model.pth.tar": [2368049, "63f4fb1b00a6b8607c118dd48efc18d5e40d67d99b7bf9aa7a8d61540cf23d71"]
+    }
+  },
+  "FireRedPunc": {
+    "base": "https://www.modelscope.cn/models/xukaituo/FireRedPunc/resolve/master/",
+    "files": {
+      "model.pth.tar": [406788602, "9a69e465132c79f639ba5a057cf06c90b2d7e36e4bbea56225ece260dcd0b0d4"],
+      "out_dict": [33, "6f0f7e0004881d617bc6e1d7b5b39972da80dcb49576bca489b1603ee55e20bb"],
+      "chinese-bert-wwm-ext_vocab.txt": [109540, "45bbac6b341c319adc98a532532882e91a9cefc0329aa57bac9ae761c27b291c"],
+      "chinese-lert-base/config.json": [776, "6c367d7e3f531af958f650ccbb3267d4f0742e7aa798d948b539262a4d638b94"],
+      "chinese-lert-base/vocab.txt": [109540, "45bbac6b341c319adc98a532532882e91a9cefc0329aa57bac9ae761c27b291c"],
+      "chinese-lert-base/tokenizer_config.json": [19, "61785aeaba176fba6d6489f27dccfd2ddee6aee2af0e590451cab7d8b57e0874"],
+      "chinese-lert-base/tokenizer.json": [268961, "53ff61207898738bbdc000f38abebef01041c8d23b6270c11855fc692d0a3ad6"],
+      "chinese-lert-base/added_tokens.json": [2, "44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a"],
+      "chinese-lert-base/special_tokens_map.json": [112, "303df45a03609e4ead04bc3dc1536d0ab19b5358db685b6f3da123d05ec200e3"]
+    }
+  }
+}

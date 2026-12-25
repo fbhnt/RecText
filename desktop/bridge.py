@@ -26,6 +26,7 @@ from PySide6.QtCore import (
 from PySide6.QtGui import QGuiApplication, QImageReader
 
 from backend.config import BASE_DIR, SUPPORTED_EXTS
+from backend.cuda_runtime import RUNTIME_SIZE, cuda_runtime_available, install_cuda_runtime
 from backend.engine import FireRedEngine
 from backend.formats import export_content
 from backend.media_tools import ARCHIVE_SIZE, find_tool, install_media_tools
@@ -561,6 +562,7 @@ class RecTextBridge(QObject):
             try:
                 state = self.engine.detect_device(settings)
                 if (settings.get("auto_load_model", True)
+                        and not state.get("needs_cuda_runtime")
                         and not missing_files(model_root(settings), state["active_backend"], settings)
                         and not self._shutting_down):
                     self._load_engine_worker(False)
@@ -750,10 +752,19 @@ class RecTextBridge(QObject):
             self.transferChanged.emit()
             if not data["running"]:
                 self.scanModels()
-                if data.get("success"):
+                if data.get("installedRuntime") and not self._shutting_down:
+                    self._check_device()
+                    if data.get("success") and (
+                        not self._settings.get("auto_load_model", True)
+                        or self._model_plan.get("missing")
+                    ):
+                        msg = "CUDA 运行库已就绪" if data["kind"] == "runtime" else "转写资源已就绪"
+                        self.toast.emit(msg, "info")
+                elif data.get("success"):
                     if data["kind"] == "tools":
                         self.toast.emit("媒体工具已就绪", "info")
                     elif (self._settings.get("auto_load_model", True)
+                          and not self._model_plan.get("needsCudaRuntime")
                           and not self.queue.has_work() and not self._shutting_down):
                         self.reloadEngine()
                     else:
@@ -928,6 +939,7 @@ class RecTextBridge(QObject):
             "status": st.get("status", "idle"),
             "error": st.get("error") or "",
             "activeBackend": active_backend,
+            "needsCudaRuntime": bool(st.get("needs_cuda_runtime")),
             "deviceName": dev_name,
             "vramText": vram_text,
             "cudaAvailable": bool(gpu.get("cuda_available")),
@@ -1479,6 +1491,7 @@ class RecTextBridge(QObject):
             self.toast.emit("正在检测显卡，请稍候", "info")
             return False
         if (self._transfer["running"] or self._model_plan["missing"] or self._model_plan["error"]
+                or self._model_plan.get("needsCudaRuntime")
                 or self._model_plan["needsFFmpeg"] or self._model_plan["backend"] == "auto"):
             self.modelsRequested.emit()
             return False
@@ -1488,8 +1501,11 @@ class RecTextBridge(QObject):
     def scanModels(self):
         root = model_root(self._settings)
         backend = self._engine_status.get("active_backend", "auto")
+        needs_cuda_runtime = backend == "pytorch" and not cuda_runtime_available()
         plan = {
             "root": str(root), "backend": backend, "missing": [], "error": "",
+            "needsCudaRuntime": needs_cuda_runtime,
+            "cudaRuntimeSize": _format_bytes(RUNTIME_SIZE),
             "needsFFmpeg": not find_tool("ffmpeg"), "needsProbe": not find_tool("ffprobe"),
             "toolsSize": _format_bytes(ARCHIVE_SIZE),
         }
@@ -1507,7 +1523,10 @@ class RecTextBridge(QObject):
             plan["error"] = str(exc)
         if not self._transfer["running"] and self._transfer["message"]:
             kind = self._transfer["kind"]
-            if ((kind in ("models", "setup") and (not plan["missing"] or root != Path(self._model_plan["root"])))
+            prev_root = Path(self._model_plan.get("root", str(root)))
+            if ((kind == "runtime" and not plan["needsCudaRuntime"])
+                    or (kind == "models" and (not plan["missing"] or root != prev_root))
+                    or (kind == "setup" and ((not plan["missing"] and not plan["needsCudaRuntime"] and not plan["needsFFmpeg"]) or root != prev_root))
                     or (kind == "tools" and not (plan["needsFFmpeg"] or plan["needsProbe"]))):
                 self._transfer = {"running": False, "message": "", "progress": 0.0, "kind": ""}
                 self.transferChanged.emit()
@@ -1531,6 +1550,10 @@ class RecTextBridge(QObject):
         self._download("tools")
 
     @Slot()
+    def toggleRuntimeDownload(self):
+        self._download("runtime")
+
+    @Slot()
     def toggleSetupDownload(self):
         self._download("setup")
 
@@ -1546,13 +1569,16 @@ class RecTextBridge(QObject):
         plan = self._model_plan
         if kind != "tools" and (plan["backend"] == "auto" or plan["error"]):
             return
-        paths = plan["missing"] if kind != "tools" else []
-        tools = (kind != "models" and plan["needsFFmpeg"]) or (kind == "tools" and plan["needsProbe"])
-        if not paths and not tools:
+        runtime = kind in ("setup", "runtime") and bool(plan.get("needsCudaRuntime"))
+        paths = plan["missing"] if kind in ("setup", "models") else []
+        tools = (kind in ("setup", "tools") and plan["needsFFmpeg"]) or (kind == "tools" and plan["needsProbe"])
+        if not paths and not tools and not runtime:
             return
-        kind = "setup" if tools and paths else "tools" if tools else "models"
+        active = [name for name, flag in (("runtime", runtime), ("tools", tools), ("models", bool(paths))) if flag]
+        kind = "setup" if len(active) > 1 else active[0]
+        runtime_size = RUNTIME_SIZE if runtime else 0
         tools_size = ARCHIVE_SIZE if tools else 0
-        total = tools_size + sum(file_info(path)[1] for path in paths)
+        total = runtime_size + tools_size + sum(file_info(path)[1] for path in paths)
         root = model_root(self._settings)
         self._transfer_cancel.clear()
         self._transfer = {"running": True, "message": "准备下载", "progress": 0.0, "kind": kind}
@@ -1572,11 +1598,16 @@ class RecTextBridge(QObject):
                 })
 
             paused = False
+            installed_runtime = False
             offset = 0
             try:
+                if runtime:
+                    install_cuda_runtime(self._transfer_cancel, report)
+                    installed_runtime = True
+                    offset += runtime_size
                 if tools:
                     install_media_tools(self._transfer_cancel, report)
-                    offset = tools_size
+                    offset += tools_size
                 if paths:
                     download_models(root, paths, self._transfer_cancel, report)
             except InterruptedError:
@@ -1590,6 +1621,7 @@ class RecTextBridge(QObject):
             self._events.publish("model_transfer", {
                 "running": False, "message": message, "success": not message,
                 "progress": 0.0, "kind": kind, "paused": paused,
+                "installedRuntime": installed_runtime,
             })
 
         threading.Thread(target=worker, daemon=True, name="ResourceDownload").start()
@@ -1603,8 +1635,11 @@ class RecTextBridge(QObject):
         if self._model_plan["backend"] == "auto":
             self._check_device()
             return
-        if self._model_plan["missing"] or self._model_plan["error"]:
+        if self._model_plan["missing"] or self._model_plan["error"] or self._model_plan.get("needsCudaRuntime"):
             self.modelsRequested.emit()
+            return
+        if self._engine_status.get("needs_cuda_runtime"):
+            self._check_device()
             return
         self._engine_status = {**self._engine_status, "status": "loading"}
         self.engineChanged.emit()

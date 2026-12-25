@@ -10,6 +10,7 @@ Column {
     readonly property var transfer: bridge.modelTransfer
     readonly property bool missing: (plan.missing || []).length > 0
     readonly property bool busy: bridge.batchProgress.active || bridge.engineStatus.status === "loading"
+    readonly property bool installingRuntime: transfer.running && transfer.kind === "runtime"
     readonly property bool installingTools: transfer.running && transfer.kind === "tools"
 
     Row {
@@ -68,7 +69,7 @@ Column {
             font.pixelSize: 12
             textFormat: Text.PlainText
             elide: Text.ElideMiddle
-            text: files.transfer.running && !files.installingTools ? Math.floor(files.transfer.progress * 100) + "%  " + files.transfer.message
+            text: files.transfer.running && !files.installingTools && !files.installingRuntime ? Math.floor(files.transfer.progress * 100) + "%  " + files.transfer.message
                 : files.plan.error ? "检测失败"
                 : files.plan.backend === "auto" ? "正在检测显卡…"
                 : files.missing ? "缺少 " + files.plan.missing.length + " 个文件 · " + files.plan.size
@@ -80,13 +81,39 @@ Column {
         PillButton {
             id: download
             objectName: "downloadModels"
-            visible: !files.installingTools && (files.missing || files.transfer.running)
+            visible: !files.installingTools && !files.installingRuntime && (files.missing || files.transfer.running)
             disabled: !files.transfer.running && files.busy
             glyph: files.transfer.running ? "pause" : "download"
             text: files.transfer.running ? "暂停" : "下载缺失模型"
             variant: "accent"
             h: 30; fontSize: 12; iconSize: 15; padX: 9
             onClicked: files.transfer.running ? bridge.toggleSetupDownload() : bridge.toggleModelDownload()
+        }
+    }
+    Row {
+        objectName: "cudaRuntimeRow"
+        visible: !!files.plan.needsCudaRuntime || files.installingRuntime
+        width: parent.width
+        spacing: 8
+        Text {
+            anchors.verticalCenter: parent.verticalCenter
+            width: parent.width - runtimeButton.width - 8
+            text: files.installingRuntime ? "CUDA 运行库 · " + Math.floor(files.transfer.progress * 100) + "%"
+                  : "缺少 CUDA 运行库 · " + (files.plan.cudaRuntimeSize || "")
+            font.family: Theme.fontFamily
+            font.pixelSize: 12
+            color: Theme.textPrimary
+            elide: Text.ElideRight
+        }
+        PillButton {
+            id: runtimeButton
+            objectName: "installCudaRuntime"
+            disabled: !files.installingRuntime && (files.busy || files.transfer.running)
+            glyph: files.installingRuntime ? "pause" : "download"
+            text: files.installingRuntime ? "暂停" : "补齐运行库"
+            variant: "accent"
+            h: 30; fontSize: 12; iconSize: 15; padX: 9
+            onClicked: bridge.toggleRuntimeDownload()
         }
     }
     Row {

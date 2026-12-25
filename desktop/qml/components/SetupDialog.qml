@@ -8,10 +8,11 @@ AnimatedDialog {
     readonly property var plan: bridge.modelPlan
     readonly property var transfer: bridge.modelTransfer
     readonly property bool running: !!transfer.running
+    readonly property bool cudaRuntime: !!plan.needsCudaRuntime || (running && transfer.kind === "runtime")
     readonly property bool models: (plan.missing || []).length > 0
     readonly property bool tools: !!plan.needsFFmpeg || (running && transfer.kind === "tools")
     readonly property bool checked: !!plan.error || plan.backend === "pytorch" || plan.backend === "onnx_dml"
-    readonly property bool needed: running || !!plan.error || models || tools
+    readonly property bool needed: running || !!plan.error || cudaRuntime || models || tools
     readonly property bool gpuError: plan.backend === "auto"
     readonly property bool busy: bridge.batchProgress.active || bridge.engineStatus.status === "loading"
 
@@ -79,8 +80,9 @@ AnimatedDialog {
                 anchors.verticalCenter: parent.verticalCenter
                 text: !root.checked ? "正在检测显卡" : root.gpuError ? "显卡检测未通过" : root.plan.error ? "模型目录不可用"
                       : root.running ? "正在下载转写资源"
-                      : root.models && !root.tools ? "补齐识别模型"
-                      : root.tools && !root.models ? "补齐媒体工具" : "补齐必要资源"
+                      : root.cudaRuntime && !root.models && !root.tools ? "补齐 CUDA 运行库"
+                      : root.models && !root.cudaRuntime && !root.tools ? "补齐识别模型"
+                      : root.tools && !root.cudaRuntime && !root.models ? "补齐媒体工具" : "补齐必要资源"
                 font.family: Theme.fontFamily
                 font.pixelSize: 19
                 font.weight: Font.DemiBold
@@ -94,6 +96,14 @@ AnimatedDialog {
                 variant: "ghost"; h: 30
                 onClicked: bridge.scanModels()
             }
+        }
+        Resource {
+            objectName: "setupCudaRuntime"
+            visible: root.cudaRuntime && !root.plan.error && !root.gpuError
+            glyph: "cpu"
+            label: "CUDA 运行库"
+            detail: "PyTorch 2.10 + CUDA 12.8"
+            sizeText: root.plan.cudaRuntimeSize || ""
         }
         Resource {
             objectName: "setupScheme"

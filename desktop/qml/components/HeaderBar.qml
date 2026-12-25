@@ -19,7 +19,8 @@ Rectangle {
     readonly property bool failed: bridge.engineStatus.status === "error"
     readonly property bool downloading: !!bridge.modelTransfer.running
     readonly property bool needsSetup: downloading || (bridge.engineStatus.activeBackend !== "auto"
-        && (!!bridge.modelPlan.error || (bridge.modelPlan.missing || []).length > 0 || !!bridge.modelPlan.needsFFmpeg))
+        && (!!bridge.modelPlan.error || !!bridge.modelPlan.needsCudaRuntime
+            || (bridge.modelPlan.missing || []).length > 0 || !!bridge.modelPlan.needsFFmpeg))
     height: 48
     color: Theme.bgSurface
 

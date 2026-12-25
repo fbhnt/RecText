@@ -1,12 +1,21 @@
-# RecText（NVIDIA CUDA / AMD DirectML）
+# RecText（NVIDIA CUDA / AMD DirectML 通用精简版）
 
-批量音视频转文字工作台。**解压后双击 `start.bat` 启动，无需另装 Python。** 首次转写前可按提示下载所需模型和媒体工具，也可使用已有的本地文件。
+批量音视频转文字工作台。**单一轻量发行包（约 330 MiB），同时支持 NVIDIA CUDA 与 AMD DirectML。解压后双击 `start.bat` 启动，无需另装 Python。** 首次启动自动识别显卡，并按需联网补齐运行库、模型和媒体工具，也支持使用已有的本地文件。
 
 ## 适用显卡
-- **NVIDIA CUDA**：默认开启 BF16 / FP16 半精度；显存不超过 10500 MiB 时自动启用半精度。
-- **AMD DirectML**：默认 AED 高精度，支持 CTC 极速。语音编码、CTC 和方言分类使用 DirectML，AED 解码、语音分段和标点由 CPU 辅助。须在目标 AMD 显卡上验证驱动兼容性。
-- 每次启动都进行显卡运算自检，关闭模型预加载也不例外。通过自检后，本次运行只显示对应引擎的选项。双显卡都可用时优先 CUDA；若仅 AMD 模型齐全，则优先 DirectML。不会沿用旧版手动选卡设置。不支持 Intel 显卡或纯 CPU 转写。
+- **NVIDIA CUDA**：基础包自带轻量环境，启动时通过 DXGI 识别 NVIDIA 显卡（无需提前载入 CUDA 库），按需联网补齐 `PyTorch 2.10 + CUDA 12.8` 运行库后再执行真实 CUDA 运算自检。默认开启 BF16 / FP16 半精度；显存不超过 10500 MiB 时自动启用半精度。
+- **AMD DirectML**：开箱即用（内置 `onnxruntime-directml 1.24.4` 与 CPU 版 `torch`），默认 AED 高精度，支持 CTC 极速。语音编码、CTC 和方言分类使用 DirectML，AED 解码、语音分段和标点由 CPU 辅助。须在目标 AMD 显卡上验证驱动兼容性。
+- 每次启动都进行显卡检测，关闭模型预加载也不例外。双显卡都可用时优先 CUDA；若仅 AMD 模型齐全，则优先 DirectML。不会沿用旧版手动选卡设置。不支持 Intel 显卡或纯 CPU 转写。
 - **系统要求**：Windows 10 / 11（64 位）
+
+## 运行库补齐（NVIDIA CUDA）
+检测到 NVIDIA 显卡但尚未安装 CUDA 运行库时，启动弹窗会列出「CUDA 运行库」（`PyTorch 2.10 + CUDA 12.8`，下载约 2.67 GiB，安装过程需预留约 8 GB 可用磁盘空间）。点击「下载补齐」后会自动按序下载、支持暂停与续传、在阿里云镜像 / 南京大学镜像 / PyTorch 官方 R2 之间自动回退，通过 SHA-256 校验后以原子替换方式安装到 `.venv\Lib\site-packages`，安装完成后自动清理下载缓存并立即触发 CUDA 运算自检。
+
+离线安装时，可将以下两个文件提前放入程序旁的 `data\wheels\` 目录后再点击补齐（校验通过后不会删除原文件）：
+- `torch-2.10.0+cu128-cp312-cp312-win_amd64.whl`
+- `torchaudio-2.10.0+cu128-cp312-cp312-win_amd64.whl`
+
+版本、镜像源、文件大小与校验值见 [cuda_runtime.py](backend/cuda_runtime.py)。
 
 ## 模型管理
 启动时只检查当前引擎及已启用模块所需的文件。缺少模型或 FFmpeg 时，主界面会弹出补齐提示，列出缺失内容和大小。点击「下载补齐」才开始下载，支持暂停、续传和后台下载。新下载的文件通过 SHA-256 校验才会安装。
@@ -30,7 +39,7 @@
 
 内置下载使用 Gyan 的 FFmpeg 9.1 Essentials 压缩包，约 114 MiB。校验后仅在 `tools` 下安装两个程序和许可文件，不修改系统环境变量。离线时可自行将可信的两个程序放入 `tools`，或将对应的 `ffmpeg-9.1-essentials_build.zip` 放入该目录再点击补齐。版本、来源和校验值见 [media_tools.py](backend/media_tools.py)。
 
-以后制作精简分发包时可不附带 `pretrained_models` 和 `tools`。请保留 `runtime`、`.venv`、Qt 模块、显卡运行库及模型清单，它们需要在下载前就能工作。
+制作统一精简分发包时不附带 `pretrained_models`、`tools` 与 CUDA 版 PyTorch（保留 `runtime`、基础 `.venv`、`onnxruntime-directml`、Qt 模块、运行库清单 [cuda_runtime.py](backend/cuda_runtime.py)、媒体工具清单 [media_tools.py](backend/media_tools.py) 及模型清单 [model_manifest.json](backend/model_manifest.json)），它们需要在下载前就能工作。
 
 ## 使用方法
 1. 解压整个文件夹到任意路径；

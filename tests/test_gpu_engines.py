@@ -17,6 +17,7 @@ from backend.onnx_engine import DML, _beam_search, _greedy_ctc, _session, _times
 
 
 AMD = Adapter(2, 0x1002, "Radeon", 8192)
+NVIDIA = Adapter(1, 0x10DE, "NVIDIA GeForce RTX 5070", 12288)
 INTEL = Adapter(0, 0x8086, "Intel", 16384)
 
 
@@ -63,11 +64,89 @@ class DeviceTest(unittest.TestCase):
             self.assertEqual(engine.detect_device(settings)["gpu"]["device_name"], AMD.name)
             engine.unload()
             self.assertEqual(engine.get_status()["active_backend"], "onnx_dml")
+
+    def test_probe_without_cuda_runtime_never_imports_torch(self):
+        with patch("backend.cuda_runtime.cuda_runtime_available", return_value=False), \
+                patch("backend.gpu.dxgi_adapters", return_value=[INTEL, NVIDIA]), \
+                patch("backend.gpu._probe_dml") as probe:
+            self.assertEqual(probe_device(), ("pytorch", NVIDIA))
+            probe.assert_not_called()
+
+        with patch("backend.cuda_runtime.cuda_runtime_available", return_value=False), \
+                patch("backend.gpu.dxgi_adapters", return_value=[INTEL, AMD]), \
+                patch("backend.gpu._probe_dml") as probe:
+            self.assertEqual(probe_device(), ("onnx_dml", AMD))
+            probe.assert_called_once_with(AMD)
+
+        with patch("backend.cuda_runtime.cuda_runtime_available", return_value=False), \
+                patch("backend.gpu.dxgi_adapters", return_value=[INTEL, AMD, NVIDIA]), \
+                patch("backend.gpu._probe_dml") as probe:
+            self.assertEqual(probe_device(prefer_amd=False), ("pytorch", NVIDIA))
+            probe.assert_not_called()
+            self.assertEqual(probe_device(prefer_amd=True), ("onnx_dml", AMD))
+            probe.assert_called_once_with(AMD)
+
+        with patch("backend.cuda_runtime.cuda_runtime_available", return_value=False), \
+                patch("backend.gpu.dxgi_adapters", return_value=[INTEL]):
+            with self.assertRaisesRegex(RuntimeError, "Intel"):
+                probe_device()
+
+    def test_engine_blocks_load_when_cuda_runtime_missing(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch("backend.engine.probe_device", return_value=("pytorch", NVIDIA)), \
+                patch("backend.engine.cuda_runtime_available", return_value=False):
+            settings = {"models_dir": tmp}
+            engine = FireRedEngine()
+            status = engine.detect_device(settings)
+            self.assertEqual(status["active_backend"], "pytorch")
+            self.assertTrue(status["needs_cuda_runtime"])
+            self.assertEqual(status["gpu"]["device_name"], NVIDIA.name)
+            with self.assertLogs("rectext.engine", "ERROR"), self.assertRaisesRegex(RuntimeError, "CUDA 运行库"):
+                engine.load(settings)
             with self.assertLogs("rectext.engine", "ERROR"), self.assertRaisesRegex(FileNotFoundError, "ONNX"):
                 engine.load(settings)
             probe.assert_called_once()
             choose_again.assert_not_called()
             self.assertEqual(engine.get_status()["active_backend"], "onnx_dml")
+
+    def test_probe_without_cuda_runtime_never_imports_torch(self):
+        with patch("backend.cuda_runtime.cuda_runtime_available", return_value=False), \
+                patch("backend.gpu.dxgi_adapters", return_value=[INTEL, NVIDIA]), \
+                patch("backend.gpu._probe_dml") as probe:
+            self.assertEqual(probe_device(), ("pytorch", NVIDIA))
+            probe.assert_not_called()
+
+        with patch("backend.cuda_runtime.cuda_runtime_available", return_value=False), \
+                patch("backend.gpu.dxgi_adapters", return_value=[INTEL, AMD]), \
+                patch("backend.gpu._probe_dml") as probe:
+            self.assertEqual(probe_device(), ("onnx_dml", AMD))
+            probe.assert_called_once_with(AMD)
+
+        with patch("backend.cuda_runtime.cuda_runtime_available", return_value=False), \
+                patch("backend.gpu.dxgi_adapters", return_value=[INTEL, AMD, NVIDIA]), \
+                patch("backend.gpu._probe_dml") as probe:
+            self.assertEqual(probe_device(prefer_amd=False), ("pytorch", NVIDIA))
+            probe.assert_not_called()
+            self.assertEqual(probe_device(prefer_amd=True), ("onnx_dml", AMD))
+            probe.assert_called_once_with(AMD)
+
+        with patch("backend.cuda_runtime.cuda_runtime_available", return_value=False), \
+                patch("backend.gpu.dxgi_adapters", return_value=[INTEL]):
+            with self.assertRaisesRegex(RuntimeError, "Intel"):
+                probe_device()
+
+    def test_engine_blocks_load_when_cuda_runtime_missing(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch("backend.engine.probe_device", return_value=("pytorch", NVIDIA)), \
+                patch("backend.engine.cuda_runtime_available", return_value=False):
+            settings = {"models_dir": tmp}
+            engine = FireRedEngine()
+            status = engine.detect_device(settings)
+            self.assertEqual(status["active_backend"], "pytorch")
+            self.assertTrue(status["needs_cuda_runtime"])
+            self.assertEqual(status["gpu"]["device_name"], NVIDIA.name)
+            with self.assertLogs("rectext.engine", "ERROR"), self.assertRaisesRegex(RuntimeError, "CUDA 运行库"):
+                engine.load(settings)
 
     def test_directml_must_run_matrix_ops_on_selected_device(self):
         ort = Mock()

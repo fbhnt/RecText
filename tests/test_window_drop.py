@@ -580,6 +580,72 @@ class WindowDropTest(unittest.TestCase):
         self.assertTrue(scheme.isVisible())
         self.assertEqual(scheme.property("label"), "AMD 方案")
 
+    def test_nvidia_missing_cuda_runtime_setup_and_reprobe(self):
+        self.bridge.updateSettings({"models_dir": str(self.root), "auto_load_model": False})
+        runtime_ready = False
+        self.enterContext(patch("desktop.bridge.cuda_runtime_available", side_effect=lambda: runtime_ready))
+        missing = self.enterContext(patch("desktop.bridge.missing_files", return_value=["FireRedLID/model.pth.tar"]))
+        tools = self.enterContext(patch("desktop.bridge.find_tool", return_value=None))
+        self.bridge.queue.events.publish("engine", {
+            "status": "idle", "active_backend": "pytorch", "needs_cuda_runtime": True,
+            "gpu": {"device_name": "NVIDIA GeForce RTX 5070", "cuda_available": False, "vram_total_mb": 12288},
+        })
+        QTest.qWait(300)
+        dialog = self.window.findChild(QObject, "setupDialog")
+        self.assertTrue(dialog.property("opened"))
+        self.assertEqual(self.window.findChild(QQuickItem, "setupTitle").property("text"), "补齐必要资源")
+        cuda_row = self.window.findChild(QQuickItem, "setupCudaRuntime")
+        self.assertTrue(cuda_row.isVisible())
+        self.assertEqual(cuda_row.property("label"), "CUDA 运行库")
+        self.assertEqual(cuda_row.property("sizeText"), "2.7 GB")
+        scheme = self.window.findChild(QQuickItem, "setupScheme")
+        self.assertTrue(scheme.isVisible())
+        self.assertEqual(scheme.property("label"), "NVIDIA 方案")
+
+        # When only CUDA runtime is missing, title specifically prompts for CUDA runtime and blocks startAll
+        missing.return_value = []
+        tools.return_value = "ffmpeg.exe"
+        self.bridge.scanModels()
+        QTest.qWait(100)
+        self.assertEqual(self.window.findChild(QQuickItem, "setupTitle").property("text"), "补齐 CUDA 运行库")
+        with patch.object(self.bridge.queue, "start_all") as start:
+            self.bridge.startAll()
+            start.assert_not_called()
+
+        # Restore all 3 missing resources and verify download order + re-probe
+        missing.return_value = ["FireRedLID/model.pth.tar"]
+        tools.return_value = None
+        self.bridge.scanModels()
+        QTest.qWait(100)
+        order = []
+
+        def do_runtime(cancel, report):
+            nonlocal runtime_ready
+            order.append("runtime")
+            runtime_ready = True
+            report("CUDA 运行库", 1, 1)
+
+        def do_tools(cancel, report):
+            order.append("tools")
+            tools.return_value = "ffmpeg.exe"
+            report("FFmpeg", 1, 1)
+
+        def do_models(root, paths, cancel, report):
+            order.append("models")
+            missing.return_value = []
+            report(paths[0], 1, 1)
+
+        self.enterContext(patch("desktop.bridge.install_cuda_runtime", side_effect=do_runtime))
+        self.enterContext(patch("desktop.bridge.install_media_tools", side_effect=do_tools))
+        self.enterContext(patch("desktop.bridge.download_models", side_effect=do_models))
+        with patch.object(self.bridge, "_check_device") as reprobe:
+            self.click_item(self.window.findChild(QQuickItem, "downloadSetup"))
+            QTest.qWait(200)
+            self.assertEqual(order, ["runtime", "tools", "models"])
+            reprobe.assert_called_once()
+        self.assertFalse(self.bridge.modelTransfer["running"])
+        self.assertFalse(dialog.property("visible"))
+
     def test_only_ffmpeg_blocks_when_models_present(self):
         self.enterContext(patch("desktop.bridge.missing_files", return_value=[]))
         tools = self.enterContext(patch("desktop.bridge.find_tool", return_value=None))

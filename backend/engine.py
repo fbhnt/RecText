@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
 
 from .config import FIRERED_REPO_DIR, format_lang_label
+from .cuda_runtime import cuda_runtime_available
 from .gpu import probe_device, resolve_device
 from .models import missing_files, model_root, prefers_amd
 
@@ -28,6 +29,8 @@ def get_gpu_info() -> dict[str, Any]:
         "vram_used_mb": 0,
         "vram_reserved_mb": 0,
     }
+    if not cuda_runtime_available():
+        return info
     try:
         import torch
 
@@ -60,6 +63,7 @@ class FireRedEngine:
         self._active_signature: tuple[Any, ...] | None = None
         self._active_backend = "auto"
         self._startup_device = None
+        self._needs_cuda_runtime: bool = False
         self._models_dir = model_root({})
         self._gpu_info: dict[str, Any] = {
             "cuda_available": False,
@@ -73,12 +77,25 @@ class FireRedEngine:
         """Pin the desktop session to the device verified at this startup."""
         with self._lock:
             self._models_dir = model_root(settings)
-            self._startup_device = probe_device(prefers_amd(self._models_dir, settings))
-            self._active_backend, adapter = self._startup_device
-            self._gpu_info = get_gpu_info() if adapter is None else {
-                "device_name": adapter.name, "device_id": adapter.index,
-                "cuda_available": False, "vram_total_mb": adapter.memory_mb,
-            }
+            backend, adapter = probe_device(prefers_amd(self._models_dir, settings))
+            self._active_backend = backend
+            if backend == "pytorch" and adapter is not None:
+                self._startup_device = None
+                self._needs_cuda_runtime = True
+                self._gpu_info = {
+                    "device_name": adapter.name,
+                    "cuda_available": False,
+                    "vram_total_mb": adapter.memory_mb,
+                    "vram_used_mb": 0,
+                    "vram_reserved_mb": 0,
+                }
+            else:
+                self._startup_device = (backend, adapter)
+                self._needs_cuda_runtime = False
+                self._gpu_info = get_gpu_info() if adapter is None else {
+                    "device_name": adapter.name, "device_id": adapter.index,
+                    "cuda_available": False, "vram_total_mb": adapter.memory_mb,
+                }
             self._status = "idle"
             self._error = None
             return self.get_status(refresh_gpu=False)
@@ -113,13 +130,14 @@ class FireRedEngine:
 
     def get_status(self, refresh_gpu: bool = True) -> dict[str, Any]:
         models = self.check_models_present()
-        if refresh_gpu and self._active_backend == "pytorch":
+        if refresh_gpu and self._active_backend == "pytorch" and not self._needs_cuda_runtime:
             self._gpu_info = get_gpu_info()
         return {
             "status": self._status,
             "error": self._error,
             "load_time_s": round(self._load_time_s, 2),
             "active_backend": self._active_backend,
+            "needs_cuda_runtime": self._needs_cuda_runtime,
             "modules_loaded": {
                 "asr": self.asr is not None,
                 "vad": self.vad is not None,
@@ -161,6 +179,17 @@ class FireRedEngine:
                 enable_lid = bool(settings.get("enable_lid", True))
                 enable_punc = bool(settings.get("enable_punc", True))
                 return_timestamp = bool(settings.get("return_timestamp", True))
+
+                if self._needs_cuda_runtime:
+                    if not cuda_runtime_available():
+                        raise RuntimeError("缺少 NVIDIA CUDA 运行库，请先补齐转写资源")
+                    self._needs_cuda_runtime = False
+                elif (
+                    self._startup_device is None
+                    and settings.get("backend", "auto") == "pytorch"
+                    and not cuda_runtime_available()
+                ):
+                    raise RuntimeError("缺少 NVIDIA CUDA 运行库，请先补齐转写资源")
 
                 import torch
                 from fireredasr2s.fireredasr2 import FireRedAsr2, FireRedAsr2Config
@@ -298,14 +327,14 @@ class FireRedEngine:
         self._active_signature = None
         try:
             import gc
-            import torch
 
             gc.collect()
-            if torch.cuda.is_available():
+            torch = sys.modules.get("torch")
+            if torch is not None and torch.cuda.is_available():
                 torch.cuda.empty_cache()
         except Exception:
             pass
-        if self._gpu_info.get("cuda_available"):
+        if self._gpu_info.get("cuda_available") and not self._needs_cuda_runtime:
             self._gpu_info = get_gpu_info()
 
     def unload(self, on_status: Callable[[dict[str, Any]], None] | None = None) -> None:

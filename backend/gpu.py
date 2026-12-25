@@ -69,6 +69,11 @@ def dxgi_adapters() -> list[Adapter]:
     return devices
 
 
+def select_nvidia() -> Adapter | None:
+    return max((gpu for gpu in dxgi_adapters() if gpu.vendor == 0x10DE),
+               key=lambda gpu: gpu.memory_mb, default=None)
+
+
 def select_amd() -> Adapter | None:
     return max((gpu for gpu in dxgi_adapters() if gpu.vendor == 0x1002),
                key=lambda gpu: gpu.memory_mb, default=None)
@@ -120,6 +125,30 @@ def _probe_dml(adapter: Adapter) -> None:
 
 
 def probe_device(prefer_amd: bool = False) -> tuple[str, Adapter | None]:
+    from .cuda_runtime import cuda_runtime_available
+
+    if not cuda_runtime_available():
+        # Never import torch here, otherwise Windows locks torch_cpu.dll during in-place upgrade.
+        nvidia = select_nvidia()
+        amd = select_amd()
+        if prefer_amd and amd:
+            try:
+                _probe_dml(amd)
+                return "onnx_dml", amd
+            except Exception as exc:
+                if nvidia:
+                    return "pytorch", nvidia
+                raise RuntimeError(f"AMD DirectML 自检失败：{exc}") from exc
+        if nvidia:
+            return "pytorch", nvidia
+        if amd:
+            try:
+                _probe_dml(amd)
+                return "onnx_dml", amd
+            except Exception as exc:
+                raise RuntimeError(f"AMD DirectML 自检失败：{exc}") from exc
+        return resolve_device("auto", False)
+
     import torch
 
     cuda = False
